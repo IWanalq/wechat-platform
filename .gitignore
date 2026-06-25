@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.db
+*.log
+test_result.txt
+.env
+config.json
+fix_get_config.py
+update_config.py
+update_html.py
+update_html2.py

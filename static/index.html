@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>微信公众号测试平台</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <span class="brand">微信测试平台</span>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="switchTab('dashboard')">概览</button>
+    <button class="nav-tab" onclick="switchTab('fans')">粉丝管理</button>
+    <button class="nav-tab" onclick="switchTab('send')">发送消息</button>
+    <button class="nav-tab" onclick="switchTab('logs')">消息记录</button>
+    <button class="nav-tab" onclick="switchTab('msgs')" id="nav-msgs">消息管理 <span id="nav-unread-badge" style="display:none;background:#ff3b30;color:#fff;font-size:10px;padding:1px 5px;border-radius:8px;margin-left:4px;">0</span></button>
+    <button class="nav-tab" onclick="switchTab('settings')">配置</button>
+    <button class="nav-tab" onclick="switchTab('api')">API 调试</button>
+  </div>
+  <div class="status-bar">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">检测中...</span>
+  </div>
+</nav>
+
+<!-- 概览 -->
+<div class="page active" id="page-dashboard">
+  <div class="stats">
+    <div class="stat-card">
+      <div class="label">订阅粉丝</div>
+      <div class="value green" id="cnt-sub">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">取消关注</div>
+      <div class="value orange" id="cnt-unsub">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">累计发送消息</div>
+      <div class="value blue" id="cnt-msg">—</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h3>接入说明</h3></div>
+    <div class="card-body">
+      <div class="guide-steps">
+        <strong>步骤 1</strong>：前往 <a href="https://mp.weixin.qq.com/debug/cgi-bin/sandboxinfo" target="_blank">微信测试号后台</a>，获取 <code>appID</code> / <code>appsSecret</code><br>
+        <strong>步骤 2</strong>：填写"接口配置信息"：URL 填你的域名 + <code>/wx</code>，Token 随意设置一个字符串<br>
+        <strong>步骤 3</strong>：在下方"配置"页填写 appID、appSecret、Token 后保存<br>
+        <strong>步骤 4</strong>：在测试号后台扫码关注，粉丝即可出现在"粉丝管理"页<br>
+        <strong>步骤 5</strong>：在测试号后台"模板消息接口"添加模板，复制模板 ID 到"发送消息"页使用
+      </div>
+      <div style="margin-top:12px;">
+        <div style="font-size:12px; color:#888; margin-bottom:4px;">当前服务回调地址（替换为你的域名）：</div>
+        <div class="copy-url" onclick="copyWxUrl()">
+          <span id="wx-url">检测中...</span>
+          <span style="color:#0071e3;">复制</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3>最近消息</h3>
+      <button class="btn btn-sm btn-secondary reload-btn" onclick="loadDashboard()">刷新</button>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <table>
+        <thead><tr><th>时间</th><th>OpenID</th><th>模板 ID</th><th>状态</th></tr></thead>
+        <tbody id="recent-msgs"><tr><td colspan="4" class="empty">暂无记录</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- 粉丝管理 -->
+<div class="page" id="page-fans">
+  <div class="card">
+    <div class="card-header">
+      <h3>粉丝列表</h3>
+      <span class="badge" id="fan-badge">0</span>
+      <button class="btn btn-sm btn-primary" onclick="syncFans()" id="btn-sync-fans">从微信同步</button>
+      <button class="btn btn-sm btn-secondary reload-btn" onclick="loadFans()">刷新</button>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <table>
+        <thead><tr><th>OpenID</th><th>昵称</th><th>状态</th><th>关注时间</th><th>操作</th></tr></thead>
+        <tbody id="fans-table"><tr><td colspan="5" class="loading">加载中...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- 发送消息 -->
+<div class="page" id="page-send">
+  <!-- 模板管理 -->
+  <div class="card">
+    <div class="card-header">
+      <h3>模板管理</h3>
+      <button class="btn btn-sm btn-secondary" onclick="loadTemplates(true)" id="tpl-refresh-btn">刷新模板</button>
+      <span style="font-size:12px;color:#888;margin-left:8px;" id="tpl-cache-hint"></span>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <table>
+        <thead><tr><th>模板标题</th><th>模板 ID</th><th>所属行业</th><th>内容预览</th><th>操作</th></tr></thead>
+        <tbody id="tpl-table"><tr><td colspan="5" class="loading" id="tpl-loading">点击"刷新模板"加载</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 添加模板（从模板库） -->
+  <div class="card" style="margin-bottom:16px;">
+    <div class="card-header"><h3>从模板库添加</h3></div>
+    <div class="card-body">
+      <div style="display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
+        <div class="form-group" style="flex:1; min-width:240px;">
+          <label>模板库编号（template_id_short）</label>
+          <input type="text" id="tpl-short-id" placeholder="TM00015 或 OPENTM...">
+          <small style="color:#888;font-size:12px;">前往<a href="https://mp.weixin.qq.com/wxamp/wacomplain/template_lib" target="_blank">微信模板库</a>查看编号</small>
+        </div>
+        <div style="padding-bottom:6px;">
+          <button class="btn btn-primary" id="btn-tpl-add" onclick="addTemplate()">从模板库添加</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 创建测试模板（Sandbox Cookie） -->
+  <div class="card" style="margin-bottom:20px; border-left: 3px solid #f5a623;">
+    <div class="card-header"><h3>创建测试模板 (Sandbox)</h3><span style="font-size:11px;color:#f5a623;margin-left:8px;">仅测试号可用</span></div>
+    <div class="card-body">
+      <div style="display:grid; grid-template-columns:1fr 2fr; gap:12px; align-items:start;">
+        <div class="form-group">
+          <label>模板标题 <span style="color:#f5a623;">（固定文字，不支持参数）</span></label>
+          <input type="text" id="sb-tpl-title" placeholder="消息提醒">
+        </div>
+        <div class="form-group">
+          <label>模板内容 <span style="color:#f5a623;">（支持 {{keyword.DATA}}）</span></label>
+          <textarea id="sb-tpl-content" rows="4" placeholder="{{first.DATA}}
+消息内容：{{keyword1.DATA}}
+时间：{{keyword2.DATA}}
+{{remark.DATA}}"></textarea>
+        </div>
+      </div>
+      <div style="margin-top:8px; display:flex; gap:8px;">
+        <button class="btn btn-primary" id="btn-sb-create" onclick="sandboxTemplateCreate()">创建测试模板</button>
+        <button class="btn btn-secondary" onclick="fillSbDemo()">填入示例</button>
+      </div>
+      <div id="sb-create-result" style="margin-top:8px; font-size:13px;"></div>
+    </div>
+  </div>
+
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+    <!-- 单发 -->
+    <div class="card">
+      <div class="card-header"><h3>发送给指定用户</h3></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>选择粉丝</label>
+            <select id="s-openid-select" onchange="onFanSelect('single')" style="width:100%;">
+              <option value="">— 手动输入 OpenID —</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>或直接输入 OpenID</label>
+            <input type="text" id="s-openid" placeholder="粉丝的 openid">
+          </div>
+          <div class="form-group">
+            <label>模板 ID</label>
+            <input type="text" id="s-tplid" placeholder="从上方模板列表点击「单发」自动填入">
+          </div>
+          <div class="form-group">
+            <label>跳转 URL（可选）</label>
+            <input type="text" id="s-url" placeholder="点击消息后跳转的链接">
+          </div>
+          <div class="form-group">
+            <label>client_msg_id（可选，防重复）</label>
+            <input type="text" id="s-msgid" placeholder="不填则每次都是新消息">
+          </div>
+          <div class="form-group">
+            <label>模板数据（JSON 格式）</label>
+            <textarea id="s-data" placeholder='{"first":{"value":"您好","color":"#173177"}}'></textarea>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-primary" id="btn-send-single" onclick="sendSingle()">发送</button>
+            <button class="btn btn-secondary" onclick="fillDemo()">填入示例</button>
+            <button class="btn btn-secondary" onclick="testSendMsg()">🚀 快速测试</button>
+          </div>
+          <div class="result-box" id="single-result"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 群发 -->
+    <div class="card">
+      <div class="card-header"><h3>群发给所有订阅粉丝</h3></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>模板 ID</label>
+            <input type="text" id="b-tplid" placeholder="从上方模板列表点击「群发」自动填入">
+          </div>
+          <div class="form-group">
+            <label>跳转 URL（可选）</label>
+            <input type="text" id="b-url" placeholder="点击消息后跳转的链接">
+          </div>
+          <div class="form-group">
+            <label>模板数据（JSON 格式）</label>
+            <textarea id="b-data" placeholder='{"first":{"value":"群发通知","color":"#173177"}}'></textarea>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-primary" id="btn-send-broadcast" onclick="sendBroadcast()">群发</button>
+            <span style="font-size:12px; color:#888;" id="broadcast-hint"></span>
+          </div>
+          <div class="result-box" id="broadcast-result"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 消息记录 -->
+<div class="page" id="page-logs">
+  <div class="card">
+    <div class="card-header">
+      <h3>消息发送记录</h3>
+      <button class="btn btn-sm btn-secondary reload-btn" onclick="loadLogs()">刷新</button>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <table>
+        <thead><tr><th>时间</th><th>OpenID</th><th>模板 ID</th><th>状态</th><th>内容摘要</th></tr></thead>
+        <tbody id="logs-table"><tr><td colspan="5" class="loading">加载中...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- 消息管理（消息管理 Tab） -->
+<div class="page" id="page-msgs">
+  <div class="card">
+    <div class="card-header">
+      <h3>消息管理</h3>
+      <div class="msg-toolbar">
+        <label class="checkbox-label">
+          <input type="checkbox" id="msg-select-all" onchange="toggleSelectAll()"> 全选
+        </label>
+        <button class="btn btn-sm btn-secondary" onclick="batchReadMsgs()" id="btn-batch-read">标记已读</button>
+        <button class="btn btn-sm btn-danger" onclick="batchDeleteMsgs()" id="btn-batch-delete">删除</button>
+        <button class="btn btn-sm btn-secondary" onclick="loadMsgs()">刷新</button>
+      </div>
+      <span class="badge" id="msg-badge">0</span>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <table>
+        <thead><tr><th style="width:36px;"></th><th>时间</th><th>OpenID</th><th>模板 ID</th><th>状态</th><th>参数</th><th style="width:48px;">已读</th></tr></thead>
+        <tbody id="msgs-table"><tr><td colspan="7" class="loading">加载中...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- 用户详情（独立新页面） -->
+<div class="page" id="page-fan-detail">
+  <div class="card">
+    <div class="card-header">
+      <button class="btn btn-sm btn-secondary" onclick="switchTab('fans')" style="margin-right:8px;">← 返回粉丝列表</button>
+      <h3>用户详情</h3>
+    </div>
+    <div class="card-body" id="fan-detail-body">
+      <div class="loading">加载中...</div>
+    </div>
+  </div>
+</div>
+
+<!-- 配置 -->
+<div class="page" id="page-settings">
+  <!-- 对接信息展示卡片 -->
+  <div class="setting-block">
+    <h4>📋 微信测试号后台 — 对照填写（点击右侧值即可复制）</h4>
+    <p style="font-size:13px;color:#666;margin-bottom:16px;">
+      前往
+      <a href="https://mp.weixin.qq.com/debug/cgi-bin/sandboxinfo" target="_blank">
+        mp.weixin.qq.com/debug/cgi-bin/sandboxinfo
+      </a>
+      ，对照下方截图，将三项信息填入后提交。
+    </p>
+    <div class="setup-visual">
+      <!-- 左侧：截图 -->
+      <div class="setup-screenshot">
+        <img src="/static/img/wx-setup-guide.png" alt="微信测试号后台截图" id="wx-guide-img">
+      </div>
+      <!-- 右侧：可复制值 -->
+      <div class="setup-values">
+        <div class="setup-row" onclick="copySetup('setup-url')">
+          <span class="setup-marker">①</span>
+          <div class="setup-info">
+            <div class="setup-label">接口配置 URL</div>
+            <div class="setup-value clickable" id="setup-url" title="点击复制">加载中...</div>
+          </div>
+          <span class="setup-copy-hint">📋 点击复制</span>
+        </div>
+        <div class="setup-row" onclick="copySetup('setup-token')">
+          <span class="setup-marker">②</span>
+          <div class="setup-info">
+            <div class="setup-label">Token（与本地配置保持一致）</div>
+            <div class="setup-value clickable" id="setup-token" title="点击复制">加载中...</div>
+          </div>
+          <span class="setup-copy-hint">📋 点击复制</span>
+        </div>
+        <div class="setup-row" onclick="copySetup('setup-jsdomain')">
+          <span class="setup-marker">③</span>
+          <div class="setup-info">
+            <div class="setup-label">JS 接口安全域名（不含 http://）</div>
+            <div class="setup-value clickable" id="setup-jsdomain" title="点击复制">cj.mylost.top</div>
+          </div>
+          <span class="setup-copy-hint">📋 点击复制</span>
+        </div>
+        <!-- 关注二维码展示 -->
+        <div class="setup-row" id="qrcode-display" style="display:none; flex-direction:column; align-items:center; margin-top:16px; padding:16px; background:#f0f7ff; border-radius:10px;">
+          <div style="font-size:13px; color:#555; margin-bottom:10px;">📱 关注二维码（用户扫码关注测试号）</div>
+          <img id="qrcode-img" style="max-width:200px; border:1px solid #ddd; border-radius:8px;" alt="关注二维码">
+          <div style="font-size:12px; color:#888; margin-top:8px;">请用微信扫码关注</div>
+        </div>
+      </div>
+    </div>
+    <div id="setup-protocol-warn" style="display:none; margin-top:12px; padding:10px 14px; background:#fff3cd; border-radius:8px; font-size:13px; color:#856404; line-height:1.7;">
+      ⚠️ <strong>协议提醒：</strong>你当前通过 <code id="warn-protocol">https</code> 访问本管理页，但微信测试号后台的"接口配置"只支持 <code>http://</code>（不支持 https）。<br>
+      请确认填入测试号后台的 URL 是以 <code>http://</code> 开头，而不是 <code>https://</code>。
+    </div>
+    <div style="margin-top:14px;padding:12px 16px;background:#e8f5e9;border-radius:8px;font-size:13px;color:#2e7d32;line-height:1.8;">
+      <strong>✅ 快速接入流程：</strong><br>
+      1. 确认下方「公众号凭据」已保存（AppID / AppSecret / Token）<br>
+      2. 点击上方 ①②③ 复制三项值<br>
+      3. 在测试号后台对应位置粘贴，分别点两次「提交」<br>
+      4. 显示"提交成功"即接入完成 → 扫码关注测试号
+    </div>
+  </div>
+
+  <!-- 公众号凭据表单 -->
+  <div class="setting-block">
+    <h4>公众号凭据</h4>
+    <div class="form-grid">
+      <div class="form-row">
+        <div class="form-group">
+          <label>AppID</label>
+          <input type="text" id="cfg-appid" placeholder="wx...">
+        </div>
+        <div class="form-group">
+          <label>AppSecret</label>
+          <div class="input-with-eye">
+            <input type="password" id="cfg-appsecret" placeholder="32位密钥" autocomplete="off">
+            <span class="eye-toggle" id="eye-toggle" onclick="toggleSecret()">👁️</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Token（与测试号后台填写的 Token 保持一致）</label>
+        <input type="text" id="cfg-token" placeholder="自定义 Token 字符串">
+      </div>
+      <div class="form-group">
+        <label>关注二维码 URL</label>
+        <input type="text" id="cfg-qrcode-url" placeholder="https://mmbiz.qpic.cn/...">
+        <small style="color:#888;font-size:12px;">微信测试号后台的"关注二维码"图片地址，填写后配置页将展示二维码</small>
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-primary" onclick="saveConfigForm()">保存配置</button>
+        <button class="btn btn-secondary" onclick="loadConfig()">重新加载</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Token 状态 -->
+  <div class="setting-block">
+    <h4>Access Token 状态</h4>
+    <div class="btn-group" style="margin-bottom:12px;">
+      <button class="btn btn-secondary" onclick="checkToken()">刷新 Token 状态</button>
+    </div>
+    <div class="result-box show" id="token-result">点击"刷新 Token 状态"查看</div>
+  </div>
+</div>
+
+<!-- API 调试 -->
+<div class="page" id="page-api" style="padding:0; max-width:none;">
+  <div class="api-workspace">
+    <!-- 左侧分类树 -->
+    <div class="api-sidebar">
+      <div class="api-sidebar-header">
+        <input type="text" id="api-search" placeholder="搜索接口..." oninput="filterApiTree()">
+      </div>
+      <div class="api-tree" id="api-tree">
+        <div class="loading" style="padding:24px;">加载中...</div>
+      </div>
+    </div>
+
+    <!-- 右侧面板 -->
+    <div class="api-main" id="api-main">
+      <!-- 空状态 -->
+      <div class="api-main-placeholder" id="api-placeholder">
+        <div style="font-size:40px;">📡</div>
+        <div>从左侧选择一个接口开始调试</div>
+        <div style="font-size:11px;color:#bbb;">支持 GET / POST / PUT / DELETE</div>
+      </div>
+
+      <!-- 请求 + 响应区（选择接口后显示） -->
+      <div id="api-editor" style="display:none; flex:1; display:none; flex-direction:column; overflow:hidden;">
+        <!-- 请求栏 -->
+        <div class="api-request-bar">
+          <select class="api-method-select get" id="api-req-method" onchange="onMethodChange()">
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="DELETE">DELETE</option>
+          </select>
+          <input class="api-url-input" id="api-req-url" placeholder="/api/xxx?param=value" spellcheck="false">
+          <button class="api-send-btn" id="api-send-btn" onclick="sendApiRequest()">▶ 发送</button>
+        </div>
+
+        <!-- 请求配置 Tabs -->
+        <div class="api-req-tabs">
+          <div class="api-req-tab active" data-tab="params" onclick="switchReqTab('params')">Params</div>
+          <div class="api-req-tab" data-tab="headers" onclick="switchReqTab('headers')">Headers</div>
+          <div class="api-req-tab" data-tab="body" onclick="switchReqTab('body')">Body</div>
+        </div>
+
+        <!-- 请求编辑区 -->
+        <div class="api-req-body">
+          <!-- Params 面板 -->
+          <div class="api-req-panel active" id="panel-params">
+            <table class="api-keyval-table">
+              <thead><tr><th style="width:30%;">参数名</th><th style="width:45%;">参数值</th><th style="width:25%;">描述</th><th style="width:40px;"></th></tr></thead>
+              <tbody id="params-tbody"><tr><td><input placeholder="key"></td><td><input placeholder="value"></td><td><input placeholder="描述"></td><td class="keyval-remove">×</td></tr></tbody>
+            </table>
+            <div class="api-keyval-add" onclick="addKeyValRow('params-tbody')">+ 添加参数</div>
+          </div>
+          <!-- Headers 面板 -->
+          <div class="api-req-panel" id="panel-headers">
+            <table class="api-keyval-table">
+              <thead><tr><th style="width:30%;">Header 名</th><th style="width:45%;">Header 值</th><th style="width:25%;">描述</th><th style="width:40px;"></th></tr></thead>
+              <tbody id="headers-tbody">
+                <tr><td><input value="Content-Type"></td><td><input value="application/json"></td><td><input placeholder="描述"></td><td class="keyval-remove">×</td></tr>
+              </tbody>
+            </table>
+            <div class="api-keyval-add" onclick="addKeyValRow('headers-tbody')">+ 添加 Header</div>
+          </div>
+          <!-- Body 面板 -->
+          <div class="api-req-panel" id="panel-body">
+            <div class="api-body-editor">
+              <button class="api-body-format-btn" onclick="formatJsonBody()">格式化 JSON</button>
+              <textarea id="api-req-body-json" placeholder='{"key": "value"}' spellcheck="false"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- 响应面板 -->
+        <div class="api-response" id="api-response">
+          <div class="api-response-header">
+            <div class="api-resp-status">
+              <span class="status-dot" id="resp-dot"></span>
+              <span id="resp-status-code">—</span>
+            </div>
+            <div class="api-resp-meta">
+              <span>⏱ <span id="resp-time">—</span></span>
+              <span>📦 <span id="resp-size">—</span></span>
+            </div>
+          </div>
+          <div class="api-resp-body empty-response" id="resp-body">点击「发送」查看响应结果</div>
+        </div>
+
+        <!-- 历史记录 -->
+        <div class="api-history" id="api-history" style="display:none;">
+          <div style="padding:8px 16px; font-size:11px; color:#888; font-weight:600; border-bottom:1px solid #f0f0f5;">请求历史</div>
+          <div id="api-history-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast" style="display:none;"></div>
+
+<script src="/static/js/utils.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
